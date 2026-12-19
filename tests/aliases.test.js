@@ -62,19 +62,20 @@ test('snapshot: 有别名注入「你的会话别名」行，无别名不注入'
   const snap2 = renderSnapshot(config, store, agent)
   assert.ok(snap2.includes('你的会话别名：小明'), '注入别名行（拟人化）')
   assert.ok(snap2.includes('你的会话 ID：sessA'), 'ID 仍注入（发消息要用）')
-  // 会话名称（2026-08-12 用户要求）：有名称注入「你的会话名称」行，
-  // 与别名并存；没有名称/别名时输出与旧版一致（只有 ID，零变化兼容）
+  // 2026-12-19 local patch (issue #109): 自动会话标题是异步落盘的，写进快照段会让第二个 step
+  // 的 sections 与第一个不等 → DSH 再追加一条 runtime-context。快照只保留手动别名 + ID；
+  // 无论 sessionTitleService 返回什么（包括之后标题变化），同一会话的 renderSnapshot 输出必须稳定。
   const fakeTitle = { get: (session) => (session.id === 'sessA' ? { title: '登录页开发' } : undefined) }
   const snap3 = renderSnapshot(config, store, agent, undefined, fakeTitle)
-  assert.ok(snap3.includes('你的会话名称：登录页开发'), '有名称注入名称行')
-  assert.ok(snap3.includes('你的会话别名：小明'), '名称与别名并存')
-  // 名称服务不可用/无标题（未传 service）→ 不注入名称行（兼容降级）
-  const snap4 = renderSnapshot(config, store, agent)
-  assert.ok(!snap4.includes('你的会话名称'), '无名称服务不注入名称行')
-  // 名称服务返回无标题 → 也不注入（有别名仍显示别名+ID）
+  assert.equal(snap3, snap2, '标题不进快照：有标题与无标题输出必须一致')
+  assert.ok(!snap3.includes('你的会话名称'), '不再注入会异步变化的名称行')
+  assert.ok(snap3.includes('你的会话别名：小明'), '别名仍注入')
+  const renamedTitle = { get: () => ({ title: '后来改过的标题' }) }
+  const snap4 = renderSnapshot(config, store, agent, undefined, renamedTitle)
+  assert.equal(snap4, snap2, '标题后续变化不影响快照（不触发额外 runtime-context）')
   const emptyTitle = { get: () => undefined }
   const snap5 = renderSnapshot(config, store, agent, undefined, emptyTitle)
-  assert.ok(!snap5.includes('你的会话名称'), '无标题不注入名称行')
+  assert.equal(snap5, snap2, '标题服务为空/无标题时输出不变')
   assert.ok(snap5.includes('你的会话别名：小明'), '别名不受影响')
   rmSync(dir, { recursive: true, force: true })
 })
