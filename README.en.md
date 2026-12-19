@@ -8,6 +8,57 @@
 
 ---
 
+## About this fork (KX99Ex/dsh-memory-evolve)
+
+This repository is a maintenance fork of [csyangwen/dsh-memory-evolve](https://github.com/csyangwen/dsh-memory-evolve), based on upstream `main` at `44b6b3e`. Current version **0.1.4** focuses on **DSH 0.3 / Cordis 4** compatibility while keeping **optional** persona scoping. Users who do not have `session-persona-manager` installed keep the original upstream behavior.
+
+Install from this fork (same package name/id as upstream, drop-in replacement):
+
+```sh
+dsh plugin --profile web add github:KX99Ex/dsh-memory-evolve
+```
+
+### Changes relative to upstream
+
+**Compatibility fixes**
+
+- **Cordis 4 / DSH 0.3 activation crash (upstream #112/#113/#118/#119/#121/#123)**: `lib/advisor/index.js` no longer reads undeclared `ctx.root`; it only uses `ctx.get?.('root')`.
+- **Removed `Session.events` silent failures (upstream #98/#90/#61/#62)**: `skills.js` (`hasReadSkill` → `skill_manage patch`), `notify.js` (image forwarding / image query), `coi/attachments.js` and `session-orch.js` (last activity) now use `ownEvents?.() ?? .events` for both new and old hosts.
+- **Skill adoption into an existing resource directory (upstream #108)**: when the target directory exists without `SKILL.md`, adoption now **merges safely**: existing data files are preserved; conflicts are preflighted (same-name/different-content file → readable error, target and pending left untouched); the pending copy is removed only after every file is copied successfully.
+- **Localized git errors breaking first push (upstream #75)**: `sync/repo.js` exports `GIT_LOCALE_ENV = { LC_ALL: 'C', LANG: 'C' }`; all git child processes (repo/worker/index/identity/update) force English diagnostics so missing remote branches are recognized on non-English systems.
+- Keeps upstream's newer `skills-manager.js` / `client.js` / `SkillsBrowser.tsx` fixes (missing `source` / scope layering compatibility, 2026-10-29).
+
+**Performance / context stability**
+
+- **Stable `memory:snapshot` (upstream #109)**: the snapshot section only keeps the user-set `alias` + session ID; async/auto session titles no longer cause a second 6–8 KB `runtime-context` injection when they land.
+- **Effective working directory for subagents / cross-workspace sessions (upstream #106)**: new `lib/cwd.js` exports `resolveEffectiveCwd()`: DSH `workingDirectory` service (`ctx.get('workingDirectory').get(session)`) → `agent.ctx.workingDirectory` → latest `workspace-root/change` event → `session.header.cwd` legacy fallback. `MemoryStore` project/key buckets, daily/project branch tags, key injection filter, memory tool archive/expand/branch queries, todo and review all use this single resolver.
+
+**Optional persona scoping (`personaScope`, default `auto`)**
+
+| Value | Behavior |
+|---|---|
+| `auto` (default) | Enabled only when `<DSH_HOME>/storages/session-persona-manager/personas.json` exists. **Users without persona manager keep upstream behavior**: all tracks writable, key injected unfiltered, no owner tags. |
+| `off` | Force off even if a persona manager exists. |
+| `strict` | Always enforce: sessions without a named persona (including subagents) are refused all memory writes, key is not injected/readable, owner tags only for named personas. |
+
+When active: key entries get `[owner:<persona>]` (visible to `shared` + owner); a per-persona `diary` track is available (own file only, never injected; requires a bound persona); unbound sessions receive a refusal with a bind-persona hint. Note `auto` checks whether the persona-manager store file exists — with persona-manager installed but a particular session unbound, gating still applies (bind a persona via 🎭 or set `personaScope: off`).
+
+```yaml
+- id: dsh-memory-evolve
+  config:
+    personaScope: auto   # auto | off | strict
+```
+
+**Tests / rollback**
+
+- New/updated regression tests: `tests/local-fixes-0.1.3.test.js` (#106 effective cwd, #108 adoption merge/conflict, #75 locale), `tests/persona-scope.test.js` (auto/off/strict + owner stamp), `tests/session-own-events.test.js` (ownEvents-only hasReadSkill), `tests/aliases.test.js` (snapshot identical when title changes). 161 tests pass in the related suites.
+- Local version history from upstream `0.1.0`: `0.1.1` initial local patches (ctx.root, owner filtering), `0.1.2` first compat fixes, `0.1.3` #106/#108/#75, `0.1.4` `personaScope` + 0.1.3 hotfix (`effectiveCwdOf` scope).
+- To roll back to pure upstream: `dsh plugin --profile web remove dsh-memory-evolve` then install `github:csyangwen/dsh-memory-evolve`, or checkout `upstream/main`.
+
+---
+
+---
+
 ## Quick Start (Installation)
 
 The plugin ships its own `cordis.patch.yml` (declared via `dsh.bundle.patch`), so after `dsh plugin add` the **host side registers automatically — no manual configuration needed**. Using the web profile as an example, two steps:

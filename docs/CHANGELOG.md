@@ -4,6 +4,39 @@
 
 > [English](CHANGELOG.en.md)
 
+## 2026-12-19 — Fork 0.1.4（KX99Ex/dsh-memory-evolve）
+
+> 本 fork 以 `csyangwen/dsh-memory-evolve` `main` @ `44b6b3e` 为基线；保留上游 2026-10-29 的 skills-manager / client 兼容修复。
+
+### 修复（DSH 0.3 / Cordis 4 兼容）
+
+- **插件在 Cordis 4 下激活失败（上游 #112/#113/#118/#119/#121/#123）**：`lib/advisor/index.js` 的 `ctx.get?.('root') ?? ctx.root` 改为只用 `ctx.get?.('root')`，不再直读未声明的 `ctx.root`。
+- **`Session.events` 已移除导致的静默失效（上游 #98/#90/#61/#62）**：`lib/skills.js`（`hasReadSkill`，修复 `skill_manage action=patch` 永久被拒）、`lib/notify.js`（`resolveSessionImage` / `querySessionImages`）、`lib/coi/attachments.js`（`findImageRef`）、`lib/session-orch.js`（`#lastActiveAt`）统一改为 `ownEvents?.() ?? .events`（不补 `?? []`，保留“读不到”与“读到但为空”的区别）。
+- **采纳技能时目标目录已存在但无 `SKILL.md` → ENOTEMPTY（上游 #108）**：`approvePendingSkill` 改为安全合并——保留目标目录已有资源文件；复制前预检同名冲突，冲突时返回可读错误且不改目标、不删 pending（可重试）；内容相同的文件幂等跳过；全部文件复制成功后才删除 pending；跨设备 EXDEV / rename 竞态也走同一合并路径。
+- **git 报错本地化导致首次推送误判（上游 #75）**：`lib/sync/repo.js` 新增 `GIT_LOCALE_ENV = { LC_ALL: 'C', LANG: 'C' }`；`runGit` 以及 `sync/index.js`、`sync/worker.js`、`sync/identity.js`、`lib/update.js` 的 git 子进程都固定英文输出，非英文系统下也能正确判断远端分支不存在。
+
+### 性能 / 上下文
+
+- **`memory:snapshot` 不再注入异步标题（上游 #109）**：`renderSnapshot` 快照段只保留用户手设的 `alias` + 会话 ID，不再写自动/LLM `sessionTitle`；标题异步落盘不再让第二步多追加一条 6–8 KB runtime-context（同一会话有标题/无标题/改标题输出必须相等，`tests/aliases.test.js` 钉住）。
+- **子代理 / 跨工作区会话的有效工作目录（上游 #106）**：新增 `lib/cwd.js` `resolveEffectiveCwd(agent, hostCtx)`，优先级：DSH `workingDirectory` 服务（`ctx.get('workingDirectory').get(session)`，逐层 try/catch 兼容 Cordis 4 strict）→ `agent.ctx.workingDirectory` → session 最新 `workspace-root/change` 事件 → `session.header.cwd`。`MemoryStore.cwdOf` 接管 project/key 落桶与 daily/project 分支标签；`renderSnapshot` 的 key 桶/分支、`memory` 工具 archive/expand/branches 的 cwd、4 处 API `resolveCwd`、`todo.js`、`review.js` 均改走这一入口。`MemoryStore` 支持注入 `cwdResolver`，`apply` 注入绑定宿主 ctx 的 `effectiveCwdOf`；`apply()` 外的工具 helper 用模块级 wrapper 兜底。
+
+### 新增：可选人格隔离 `personaScope`（默认 `auto`）
+
+- 新增配置项 `personaScope`，仅接受 `auto` / `off` / `strict`（非法值抛错）。
+  - `auto`（默认）：仅当 `<memoryDir>/../storages/session-persona-manager/personas.json` 存在时启用；**没装 persona manager 的普通用户保持上游行为**（五轨可写、key 不过滤、无 owner 标签）。
+  - `off`：强制关闭 persona 隔离（即使装了 persona manager）。
+  - `strict`：始终强制启用（未绑定命名人格的会话拒写/不读 key——即本 fork 0.1.1–0.1.3 的语义）。
+- 启用时：key 条目入队/写入时盖 `[owner:<人格名>]`（`shared` + 本人可见）；无命名人格会话拒写 `add/replace/remove/archive`；`list` 的 key/diary 返回空；`renderSnapshot` 只对有命名人格的会话注入 key；新增按人格分文件的 `diary` 轨（只读自己那份、永不注入，需绑定人格）。`MemoryStore.stampOwner` 在未启用时原样返回，不盖标签。
+- 注意：`auto` 看 persona manager 存储文件是否存在；装了 persona-manager 但会话未绑定命名人格时仍按隔离处理，可在 🎭 绑定人格或设 `personaScope: off`。
+
+### 测试
+
+- 新增 `tests/local-fixes-0.1.3.test.js`（8 例：#106 有效 cwd 优先级/严格 ctx/事件回退/桶定位，#108 合并保留数据/冲突拒绝/普通采纳，#75 `LC_ALL=C`/`LANG=C` 与网络 `GIT_TERMINAL_PROMPT=0`）。
+- 新增 `tests/persona-scope.test.js`（5 例：默认/合法/非法值；auto 无 manager=上游行为；auto 有 manager=owner 标签；off 强制关闭；strict 无 manager 也强制）。
+- 新增 `tests/session-own-events.test.js`（hasReadSkill 在 ownEvents-only / legacy .events / 都无三种形状）。
+- 更新 `tests/aliases.test.js`：快照不再包含标题行，标题变化/无标题时输出相等。
+- 相关套件（新增 + aliases/plugin/skills/notify/coi-attachments/session-orch/review-alpha/skills-manager）**161 tests 全过**；0.1.4 顺带修了 0.1.3 在 `apply()` 外工具 helper 引用 `effectiveCwdOf` 未定义的回归（`plugin.test.js` 35/35 过）。
+
 ## 2026-10-29
 
 ### 修复

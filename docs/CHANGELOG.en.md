@@ -4,6 +4,39 @@ All version changes for this repository, in reverse chronological order.
 
 > [中文](CHANGELOG.md)
 
+## 2026-12-19 — Fork 0.1.4 (KX99Ex/dsh-memory-evolve)
+
+> This fork is based on `csyangwen/dsh-memory-evolve` `main` @ `44b6b3e` and keeps upstream's 2026-10-29 skills-manager / client compatibility fixes.
+
+### Fixed (DSH 0.3 / Cordis 4 compatibility)
+
+- **Activation failure under Cordis 4 (upstream #112/#113/#118/#119/#121/#123)**: `lib/advisor/index.js` no longer reads undeclared `ctx.root` (uses only `ctx.get?.('root')`).
+- **Silent failures after `Session.events` was removed (upstream #98/#90/#61/#62)**: `lib/skills.js` (`hasReadSkill`, fixing `skill_manage action=patch`), `lib/notify.js` (`resolveSessionImage` / `querySessionImages`), `lib/coi/attachments.js` (`findImageRef`) and `lib/session-orch.js` (`#lastActiveAt`) now use `ownEvents?.() ?? .events` (no `?? []`, keeping "unreadable" distinct from "empty").
+- **Skill adoption into an existing resource directory without `SKILL.md` → ENOTEMPTY (upstream #108)**: `approvePendingSkill` now merges safely: existing files stay; conflicts are preflighted (same name / different bytes → readable error, target and pending untouched); identical files are skipped idempotently; pending is deleted only after all files copy; EXDEV and rename races take the same merge path.
+- **Localized git errors breaking first push (upstream #75)**: `lib/sync/repo.js` exports `GIT_LOCALE_ENV = { LC_ALL: 'C', LANG: 'C' }`; `runGit` and git children in `sync/index.js`, `sync/worker.js`, `sync/identity.js`, `lib/update.js` force English diagnostics.
+
+### Performance / context
+
+- **Stable `memory:snapshot` (upstream #109)**: `renderSnapshot` keeps only the manually set `alias` + session ID; the async/LLM `sessionTitle` is no longer written, so title arrival cannot append an extra 6–8 KB runtime-context on step 2 (title/no-title/changed-title outputs must be equal; pinned by `tests/aliases.test.js`).
+- **Effective working directory for subagents / cross-workspace sessions (upstream #106)**: new `lib/cwd.js` `resolveEffectiveCwd(agent, hostCtx)` order: DSH `workingDirectory` service (`ctx.get('workingDirectory').get(session)`, guarded for Cordis 4 strict) → `agent.ctx.workingDirectory` → latest `workspace-root/change` event → `session.header.cwd`. `MemoryStore.cwdOf` drives project/key buckets and daily/project branch tags; `renderSnapshot` key bucket/branch, memory tool archive/expand/branches cwd, four API `resolveCwd` callbacks, `todo.js` and `review.js` all use it. `MemoryStore` accepts an injected `cwdResolver`; `apply` injects a host-bound `effectiveCwdOf`; helpers outside `apply()` use a module-level wrapper.
+
+### New: optional persona scoping `personaScope` (default `auto`)
+
+- New config `personaScope`, accepted values `auto` / `off` / `strict` (other values throw).
+  - `auto` (default): active only when `<memoryDir>/../storages/session-persona-manager/personas.json` exists. **Users without persona manager keep upstream behavior**: all tracks writable, key not filtered, no owner tags.
+  - `off`: force persona scoping off even with a persona manager.
+  - `strict`: always on (unbound sessions are refused writes / cannot read key — the 0.1.1–0.1.3 fork behavior).
+- When active: key entries get `[owner:<persona>]` on enqueue/write (visible to `shared` and owner); unbound sessions are refused `add/replace/remove/archive`; `list` key/diary return empty; `renderSnapshot` injects key only for named personas; a per-persona `diary` track is available (own file only, never injected, requires a bound persona). `MemoryStore.stampOwner` returns text unchanged when disabled.
+- Note: `auto` checks whether the persona-manager store exists; if persona-manager is installed but a session has no bound named persona, gating still applies (bind a persona via 🎭 or set `personaScope: off`).
+
+### Tests
+
+- New `tests/local-fixes-0.1.3.test.js` (8 cases: #106 priority/strict ctx/event fallback/bucket, #108 merge/conflict/normal adoption, #75 `LC_ALL=C`/`LANG=C` and network `GIT_TERMINAL_PROMPT=0`).
+- New `tests/persona-scope.test.js` (5 cases: defaults/validation; auto without manager = upstream; auto with manager = owner stamp; off disables; strict without manager still enforces).
+- New `tests/session-own-events.test.js` (hasReadSkill with ownEvents-only / legacy .events / neither).
+- Updated `tests/aliases.test.js`: snapshot has no title line; outputs equal across title changes/absence.
+- Related suites (new + aliases/plugin/skills/notify/coi-attachments/session-orch/review-alpha/skills-manager) **161 tests pass**. 0.1.4 also fixes a 0.1.3 regression where tool helpers outside `apply()` referenced undefined `effectiveCwdOf` (`plugin.test.js` 35/35).
+
 ## 2026-09-28
 
 ### Fixed

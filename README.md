@@ -8,6 +8,60 @@
 
 ---
 
+## 关于本 fork（KX99Ex/dsh-memory-evolve）
+
+本仓库是 [csyangwen/dsh-memory-evolve](https://github.com/csyangwen/dsh-memory-evolve) 的维护 fork：以 fork 时的上游 `main`（`44b6b3e`）为基线，当前版本 **0.1.4**，面向 **DSH 0.3 / Cordis 4** 做兼容修复，并保留**可选**的人格隔离能力。没有安装 `session-persona-manager` 的普通用户仍按上游原行为运行。
+
+从本 fork 安装（与上游同包名/id，直接替换即可）：
+
+```sh
+dsh plugin --profile web add github:KX99Ex/dsh-memory-evolve
+```
+
+### 本 fork 相对上游的更新
+
+**兼容修复**
+
+- **Cordis 4 / DSH 0.3 插件激活失败（上游 #112/#113/#118/#119/#121/#123）**：`lib/advisor/index.js` 不再直读未声明的 `ctx.root`，只用 `ctx.get?.('root')` 取根上下文。
+- **`Session.events` 已移除导致的静默失效（上游 #98/#90/#61/#62）**：`skills.js`（`hasReadSkill` → `skill_manage patch`）、`notify.js`（图片转发/图片查询）、`coi/attachments.js`、`session-orch.js`（最后活动时间）统一改为 `ownEvents?.() ?? .events`，兼容新旧宿主。
+- **技能采纳在已有资源目录上 ENOTEMPTY（上游 #108）**：目标目录已存在但没有 `SKILL.md` 时改为**安全合并**——保留原目录数据文件；合并前预检冲突，遇到同名不同内容文件则返回可读错误且**不改目标/不删 pending**；全部复制成功后才移除 pending。
+- **git 报错本地化导致的首次推送误判（上游 #75）**：`sync/repo.js` 导出 `GIT_LOCALE_ENV = { LC_ALL: 'C', LANG: 'C' }`，所有 git 子进程（repo / worker / index / identity / update）固定英文输出，中文等非英文系统下也能正确识别远端分支状态。
+- **技能列表/客户端兼容**：保留上游较新的 `skills-manager.js` / `client.js` / `SkillsBrowser.tsx` 修复（不倒退上游 2026-10-29 的 source 缺省 / scope 分层兼容）。
+
+**性能 / 上下文稳定**
+
+- **`memory:snapshot` 不再注入异步标题（上游 #109）**：快照段只保留用户手设的 `alias` + 会话 ID；自动/LLM 标题异步落盘不再造成第二步多追加一条 6–8 KB `runtime-context`。
+- **子代理 / 跨工作区执行会话按“有效工作目录”落桶（上游 #106）**：新增 `lib/cwd.js` 的 `resolveEffectiveCwd()`，优先级：DSH `workingDirectory` 服务（`ctx.get('workingDirectory').get(session)`）→ `agent.ctx.workingDirectory` → session 内最新 `workspace-root/change` 事件 → `session.header.cwd`（仅旧宿主兜底）。`MemoryStore` 的 project/key 桶、daily/project 分支标签、key 注入过滤、`memory` 工具的 archive/expand/branch 查询、`todo` / `review` 都走同一函数。
+
+**可选人格隔离（`personaScope`，默认 `auto`）**
+
+| 值 | 行为 |
+|---|---|
+| `auto`（默认） | 仅当本 DSH home 存在 `<DSH_HOME>/storages/session-persona-manager/personas.json` 时启用；**没装 persona manager 的用户完全保持上游行为**（五轨可写、key 全量注入、无 owner 标签） |
+| `off` | 强制关闭人格隔离（即使装了 persona manager）；按上游行为运行 |
+| `strict` | 始终强制启用：未绑定命名人格的会话（含 subagent）拒绝写全部记忆轨，key 不注入/不可读，owner 标签只给命名人格 |
+
+- persona 启用时：key 条目入队/写入时盖 `[owner:<人格名>]`（`shared` 与本人可见）；新增按人格分文件的 `diary` 轨（只读自己那份、永不注入，需绑定人格）；无 persona 的写入会被拒绝并给出去绑定提示。
+- ⚠️ `auto` 的判定依据是 **persona manager 的存储文件是否存在**。装了 persona-manager 但某会话未绑定命名人格时仍会按隔离模式处理（每个会话在 🎭 里绑定人格，或把 `personaScope` 设为 `off`）。
+
+配置示例（profile 的 `cordis.patch.yml` 顶层覆盖）：
+
+```yaml
+- id: dsh-memory-evolve
+  config:
+    personaScope: auto   # auto | off | strict
+```
+
+### 测试与回滚
+
+- 本 fork 新增/调整的回归测试：`tests/local-fixes-0.1.3.test.js`（#106 有效 cwd、#108 采纳合并/冲突、#75 locale）、`tests/persona-scope.test.js`（auto/off/strict 与 owner 标签）、`tests/session-own-events.test.js`（ownEvents-only Session 的 hasReadSkill）、`tests/aliases.test.js`（标题变化快照输出必须相等）。相关套件 161 tests 全过。
+- 版本号从上游 `0.1.0` 起：`0.1.1` 本地初装补丁（ctx.root、owner 过滤）、`0.1.2` 初版修复、`0.1.3` #106/#108/#75、`0.1.4` `personaScope` 开关 + 0.1.3 hotfix（`effectiveCwdOf` 作用域）。
+- 回滚到纯上游：`dsh plugin --profile web remove dsh-memory-evolve` 后改装 `github:csyangwen/dsh-memory-evolve`；或切换到上游 `upstream/main`。
+
+---
+
+---
+
 ## 快速开始（安装）
 
 插件包内自带 `cordis.patch.yml`（`dsh.bundle.patch` 声明），`dsh plugin add` 安装后 **host 端自动注册，无需任何手动配置**。以 web profile 为例，两步装好：
